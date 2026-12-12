@@ -68,6 +68,7 @@ type PriceTable struct {
 	consecutiveIncreases int64
 	decayRate            float64
 	maxToken             int64
+	additiveMu           sync.Mutex // serializes additive downstream price updates
 }
 
 /*
