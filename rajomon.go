@@ -23,7 +23,7 @@ var (
 	RateLimited        = errors.New("Insufficient tokens to send, trigger rate limit.")
 	errMissingMetadata = status.Errorf(codes.InvalidArgument, "missing metadata")
 	debug              = false
-	atomicTokens       = false
+	atomicTokens       = true
 	trackPrice         = false
 )
 
@@ -310,8 +310,6 @@ func (pt *PriceTable) UnaryInterceptorEnduser(ctx context.Context, method string
 			// log the waiting time so far for client and how long until timeout
 			logger("[Rate Limited]:	Client has been rate limited for %d ms, %d ms left until timeout.\n",
 				time.Since(startTime).Milliseconds(), (pt.clientTimeOut - time.Since(startTime)).Milliseconds())
-		} else {
-			break
 		}
 
 		if pt.DeductTokens(tok) {
