@@ -198,24 +198,20 @@ func (pt *PriceTable) UpdateDownstreamPrice(ctx context.Context, method string, 
 		pt.priceTableMap.Store(method, maxPrice)
 
 	} else if pt.priceAggregation == "additive" {
-		// load the downstream price from the price table with method + node name as key.
-		downstreamPrice_old, loaded := pt.priceTableMap.Swap(method+"-"+nodeName, downstreamPrice)
-		if !loaded {
+		// Each update reads and writes several entries, so concurrent responses must not interleave.
+		pt.additiveMu.Lock()
+		defer pt.additiveMu.Unlock()
+		if _, loaded := pt.priceTableMap.Load(method + "-" + nodeName); !loaded {
 			// raise an error if the downstream price is not loaded.
 			return 0, status.Errorf(codes.Aborted, fmt.Sprintf("Downstream price of %s is not loaded", method+"-"+nodeName))
 		}
-		// calculate the new diff between the old downstream price and the new downstream price.
-		diff := downstreamPrice - downstreamPrice_old.(int64)
-		// if the diff is 0, return 0
-		if diff == 0 {
-			return 0, nil
-		}
-		// apply the diff to the all methods' whenever the downstream price is part of the method call.
+		// apply the new price to all methods whenever the downstream node is part of the method call.
+		// Each method keeps its own copy of the node's price, so each total moves by the diff against that copy.
 		for methodName, downstreamNames := range pt.callMap {
 			for _, downstreamName := range downstreamNames {
 				if downstreamName == nodeName {
-					// increase the downstream price of the method by the diff.
-					// load the downstream price from the price table with method name as key. then update the downstream price. then save it back to the price table.
+					downstreamPrice_old, _ := pt.priceTableMap.Swap(methodName+"-"+nodeName, downstreamPrice)
+					diff := downstreamPrice - downstreamPrice_old.(int64)
 					methodPrice, _ := pt.priceTableMap.Load(methodName)
 					methodPrice = methodPrice.(int64) + diff
 					pt.priceTableMap.Store(methodName, methodPrice)
@@ -224,9 +220,6 @@ func (pt *PriceTable) UpdateDownstreamPrice(ctx context.Context, method string, 
 				}
 			}
 		}
-
-		// Update the downstream price, but concatenate the method name with node name to distinguish different downstream services calls.
-		pt.priceTableMap.Store(method+"-"+nodeName, downstreamPrice)
 		logger("[Received Resp]:	Downstream price of %s updated to %d\n", method+"-"+nodeName, downstreamPrice)
 		// pt.SaveDSPrice(ctx, method)
 	}
